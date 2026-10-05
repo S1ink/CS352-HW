@@ -12,3 +12,6 @@
 #define FSSIZE      2000              // size of file system in blocks
 #define MAXPATH     128               // maximum file path name
 #define USERSTACK   1                 // user stack pages
+#define NICE_MIN    -20               // lowest nice value
+#define NICE_MAX    19                // highest nice value
+#define NICE_ERR    20                // nice() return for invalid pid

@@ -98,6 +98,16 @@ sys_kill(void)
   return kkill(pid);
 }
 
+uint64
+sys_nice(void)
+{
+  int pid, inc;
+
+  argint(0, &pid);
+  argint(1, &inc);
+  return knice(pid, inc);
+}
+
 // return how many clock tick interrupts have occurred
 // since start.
 uint64
@@ -109,4 +119,23 @@ sys_uptime(void)
   xticks = ticks;
   release(&tickslock);
   return xticks;
+}
+
+// nonzero when additional kernel logging is enabled.
+int logging_enabled = 0;
+
+uint64
+sys_startLogging(void)
+{
+  logging_enabled = 1;
+  printk("Logging Started\n");
+  return 0;
+}
+
+uint64
+sys_stopLogging(void)
+{
+  printk("Logging Stopped\n");
+  logging_enabled = 0;
+  return 0;
 }

@@ -124,6 +124,7 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
+  p->nice = 0;
 
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
@@ -167,6 +168,7 @@ freeproc(struct proc *p)
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
+  p->nice = 0;
   p->state = UNUSED;
 }
 
@@ -617,6 +619,38 @@ kkill(int pid)
     release(&p->lock);
   }
   return -1;
+}
+
+// Add inc to the nice value of the process with the given pid,
+// clamped to [NICE_MIN, NICE_MAX]. Only live (sleeping, runnable,
+// or running) processes can be targeted.
+// Returns the new nice value, or NICE_ERR if no such process.
+int
+knice(int pid, int inc)
+{
+  struct proc *p;
+  long v;
+
+  for (p = proc; p < &proc[NPROC]; p++) {
+    acquire(&p->lock);
+    if (p->pid == pid && (p->state == SLEEPING || p->state == RUNNABLE ||
+                          p->state == RUNNING)) {
+      // 64-bit sum so that extreme values of inc cannot overflow.
+      v = (long)p->nice + inc;
+      if (v < NICE_MIN)
+        v = NICE_MIN;
+      if (v > NICE_MAX)
+        v = NICE_MAX;
+      p->nice = v;
+      release(&p->lock);
+
+      if (logging_enabled)
+        printk("nice set to %d for %d\n", (int)v, pid);
+      return v;
+    }
+    release(&p->lock);
+  }
+  return NICE_ERR;
 }
 
 void
