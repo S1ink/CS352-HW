@@ -1,0 +1,3 @@
+Setup: "run in dev container"
+Build: make qemu, make clean
+Exit VM: Ctrl+A, X
