@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(/hw/**)",
+      "Edit(/hw/**)",
+      "Bash(cat hw/*)",
+      "Bash(grep * hw/*)",
+      "Bash(head hw/*)",
+      "Bash(tail hw/*)",
+      "Bash(git * hw/*)",
+      "Bash(git * hw)",
+      "Bash(* hw/*)"
+    ]
+  }
+}

@@ -432,6 +432,8 @@ scheduler(void)
 {
   struct proc *p;
   struct cpu *c = mycpu();
+  int last = NPROC - 1; // slot this CPU ran most recently
+  int minnice, i;
 
   c->proc = 0;
   for (;;) {
@@ -443,15 +445,43 @@ scheduler(void)
     intr_on();
     intr_off();
 
+    // Find the lowest nice value among runnable processes.
     int found = 0;
+    minnice = NICE_MAX;
     for (p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
       if (p->state == RUNNABLE) {
+        if (p->nice < minnice)
+          minnice = p->nice;
+        found = 1;
+      }
+      release(&p->lock);
+    }
+    if (found == 0) {
+      // nothing to run; stop running on this core until an interrupt.
+      asm volatile("wfi");
+      continue;
+    }
+
+    // Run the next process with that nice value, starting just after
+    // the last one run, so that ties are scheduled round-robin.
+    for (i = 1; i <= NPROC; i++) {
+      p = &proc[(last + i) % NPROC];
+      acquire(&p->lock);
+      // Re-check under the lock: state or nice may have changed.
+      if (p->state == RUNNABLE && p->nice == minnice) {
+        last = p - proc;
+
         // Switch to chosen process.  It is the process's job
         // to release its lock and then reacquire it
         // before jumping back to us.
         p->state = RUNNING;
         c->proc = p;
+        // Read ticks without tickslock: clockintr() takes tickslock
+        // then p->lock (via wakeup), so acquiring it here could deadlock.
+        if (logging_enabled)
+          printk("running %d at %d\n", p->pid,
+                 __atomic_load_n(&ticks, __ATOMIC_RELAXED));
         swtch(&c->context, &p->context);
 
         // Don't re-enable interrupts on release.
@@ -460,13 +490,10 @@ scheduler(void)
         // Process is done running for now.
         // It should have changed its p->state before coming back.
         c->proc = 0;
-        found = 1;
+        release(&p->lock);
+        break;
       }
       release(&p->lock);
-    }
-    if (found == 0) {
-      // nothing to run; stop running on this core until an interrupt.
-      asm volatile("wfi");
     }
   }
 }
