@@ -167,6 +167,7 @@ UPROGS=\
 	$U/_hello\
 	$U/_about\
 	$U/_wl\
+	$U/_logwl\
 
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
