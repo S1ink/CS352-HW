@@ -103,6 +103,35 @@ void            yield(void);
 int             either_copyout(int user_dst, uint64 dst, void *src, uint64 len);
 int             either_copyin(void *dst, int user_src, uint64 src, uint64 len);
 void            procdump(void);
+void            timer_tick(struct proc *, int);
+void            setnice(struct proc *, int);
+extern int      logging;
+extern int      sched_current;
+int             sched_reset(int);
+
+// policy.c (Project 1C)
+int             policy_init(int);
+void            policy_proc_init(struct proc *);
+struct proc*    policy_pick_next_proc(void);
+void            policy_dispatch(struct proc *);
+int             policy_tick(struct proc *);
+void            policy_wakeup(struct proc *);
+void            policy_nice(struct proc *);
+
+// workload.c (Project 1C)
+void            wlinit(void);
+void            wl_clock(struct proc *);
+void            wl_dispatch(struct proc *);
+int             wl_burst_done(struct proc *);
+int             wl_loaded(void);
+int             wl_load(int);
+int             wl_count(void);
+int             wl_attach(int);
+int             wl_start(void);
+int             wl_checkpoint(void);
+int             wl_stop(void);
+int             wl_stats(int, uint64);
+void            wl_exit(struct proc *);
 
 // swtch.S
 void            swtch(struct context*, struct context*);

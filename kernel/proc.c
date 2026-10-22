@@ -12,6 +12,12 @@ struct proc proc[NPROC];
 
 struct proc *initproc;
 
+// Project 1B: nonzero while logging is enabled.
+int logging = 0;
+
+// Project 1C: ID of the scheduling policy in use (see policy.c).
+int sched_current = 0;
+
 int nextpid = 1;
 struct spinlock pid_lock;
 
@@ -124,6 +130,9 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
+  p->nice = 0;       // Project 1B: every new process starts at nice 0
+  p->wl_slot = -1;   // Project 1C: not a workload worker
+  policy_proc_init(p); // Project 1C: policy's per-process state
 
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
@@ -167,6 +176,8 @@ freeproc(struct proc *p)
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
+  p->nice = 0;
+  p->wl_slot = -1;
   p->state = UNUSED;
 }
 
@@ -330,6 +341,8 @@ kexit(int status)
   if (p == initproc)
     panic("init exiting");
 
+  wl_exit(p); // Project 1C: release any workload slot
+
   // Close all open files.
   for (int fd = 0; fd < NOFILE; fd++) {
     if (p->ofile[fd]) {
@@ -421,10 +434,14 @@ kwait(uint64 addr)
 // Per-CPU process scheduler.
 // Each CPU calls scheduler() after setting itself up.
 // Scheduler never returns.  It loops, doing:
-//  - choose a process to run.
+//  - ask the scheduling policy (policy.c) to choose a process.
 //  - swtch to start running that process.
 //  - eventually that process transfers control
 //    via swtch back to the scheduler.
+//
+// Project 1C: this is the scheduler framework. It owns the locking
+// and the context switch; the choice of process is made by
+// policy_pick_next_proc(). You should not need to modify it.
 void
 scheduler(void)
 {
@@ -441,32 +458,56 @@ scheduler(void)
     intr_on();
     intr_off();
 
-    int found = 0;
-    for (p = proc; p < &proc[NPROC]; p++) {
-      acquire(&p->lock);
-      if (p->state == RUNNABLE) {
-        // Switch to chosen process.  It is the process's job
-        // to release its lock and then reacquire it
-        // before jumping back to us.
-        p->state = RUNNING;
-        c->proc = p;
-        swtch(&c->context, &p->context);
-
-        // Don't re-enable interrupts on release.
-        mycpu()->intena = 0;
-
-        // Process is done running for now.
-        // It should have changed its p->state before coming back.
-        c->proc = 0;
-        found = 1;
-      }
-      release(&p->lock);
-    }
-    if (found == 0) {
+    p = policy_pick_next_proc();
+    if (p == 0) {
       // nothing to run; stop running on this core until an interrupt.
       asm volatile("wfi");
+      continue;
     }
+
+    acquire(&p->lock);
+    if (p->state == RUNNABLE) {
+      // Switch to chosen process.  It is the process's job
+      // to release its lock and then reacquire it
+      // before jumping back to us.
+      p->state = RUNNING;
+      c->proc = p;
+      policy_dispatch(p);
+      wl_dispatch(p);
+      // While a workload is loaded, log only its workers, so other
+      // processes (such as a pause() loop, woken every tick) do not
+      // bury their lines.
+      if (logging && (!wl_loaded() || p->wl_slot >= 0))
+        printk("running %d at %d\n", p->pid, ticks);
+      swtch(&c->context, &p->context);
+
+      // Don't re-enable interrupts on release.
+      mycpu()->intena = 0;
+
+      // Process is done running for now.
+      // It should have changed its p->state before coming back.
+      c->proc = 0;
+    }
+    release(&p->lock);
   }
+}
+
+// Project 1C: called on every timer interrupt while p is running,
+// from usertrap() (user == 1) or kerneltrap() (user == 0).
+void
+timer_tick(struct proc *p, int user)
+{
+  int preempt = policy_tick(p);
+
+  // A workload worker that has finished its CPU burst blocks for
+  // simulated I/O right at the tick, instead of being preempted.
+  if (wl_burst_done(p)) {
+    if (user)
+      wl_checkpoint();
+    return;
+  }
+  if (preempt)
+    yield();
 }
 
 // Switch to scheduler.  Must hold only p->lock
@@ -589,6 +630,7 @@ wakeup(void *chan)
       // go to sleep, also set it back to RUNNING.
       if (p->state == SLEEPING) {
         p->state = RUNNABLE;
+        policy_wakeup(p); // Project 1C
       }
     }
     release(&p->lock);
@@ -610,6 +652,7 @@ kkill(int pid)
       if (p->state == SLEEPING) {
         // Wake process from sleep().
         p->state = RUNNABLE;
+        policy_wakeup(p); // Project 1C
       }
       release(&p->lock);
       return 0;
@@ -698,4 +741,99 @@ procdump(void)
     printk("%d %s %s", p->pid, state, p->name);
     printk("\n");
   }
+}
+
+// Project 1B: set p's nice value, clamped to [-20, 19].
+void
+setnice(struct proc *p, int value)
+{
+  if (value < -20)
+    value = -20;
+  if (value > 19)
+    value = 19;
+  acquire(&p->lock);
+  p->nice = value;
+  policy_nice(p);
+  release(&p->lock);
+  if (logging)
+    printk("nice set to %d for %d\n", value, p->pid);
+}
+
+// Project 1B: start printing log messages.
+uint64
+sys_startLogging(void)
+{
+  printk("Logging Started\n");
+  logging = 1;
+  return 0;
+}
+
+// Project 1B: stop printing log messages.
+uint64
+sys_stopLogging(void)
+{
+  logging = 0;
+  printk("Logging Stopped\n");
+  return 0;
+}
+
+// Project 1B: add inc to the nice value of process pid.
+// Returns the new nice value, or 0 if pid is not a live process.
+uint64
+sys_nice(void)
+{
+  int pid, inc;
+  struct proc *p;
+
+  argint(0, &pid);
+  argint(1, &inc);
+  for (p = proc; p < &proc[NPROC]; p++) {
+    acquire(&p->lock);
+    if (p->pid == pid && p->state != UNUSED) {
+      int value = p->nice + inc;
+      release(&p->lock);
+      setnice(p, value);
+      return p->nice;
+    }
+    release(&p->lock);
+  }
+  return 0;
+}
+
+// Project 1C: switch to scheduling policy id and reset every
+// process's policy state. Returns -1 if policy.c does not know id.
+// Used by set_scheduler(), and by workload_start() so that a workload
+// always starts from the same policy state.
+int
+sched_reset(int id)
+{
+  struct proc *p;
+
+  push_off(); // no timer ticks while the policy changes
+  if (policy_init(id) < 0) {
+    pop_off();
+    return -1;
+  }
+  sched_current = id;
+  for (p = proc; p < &proc[NPROC]; p++) {
+    acquire(&p->lock);
+    if (p->state != UNUSED)
+      policy_proc_init(p);
+    release(&p->lock);
+  }
+  pop_off();
+  return 0;
+}
+
+// Project 1C: switch to scheduling policy id. Refused (-1) while a
+// workload is loaded, or if policy.c does not know id.
+uint64
+sys_set_scheduler(void)
+{
+  int id;
+
+  argint(0, &id);
+  if (wl_loaded())
+    return -1;
+  return sched_reset(id);
 }

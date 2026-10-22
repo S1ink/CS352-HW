@@ -103,6 +103,17 @@ extern uint64 sys_link(void);
 extern uint64 sys_mkdir(void);
 extern uint64 sys_close(void);
 extern uint64 sys_sync(void);
+extern uint64 sys_startLogging(void);
+extern uint64 sys_stopLogging(void);
+extern uint64 sys_nice(void);
+extern uint64 sys_workload_load(void);
+extern uint64 sys_workload_process_count(void);
+extern uint64 sys_workload_attach(void);
+extern uint64 sys_workload_start(void);
+extern uint64 sys_workload_checkpoint(void);
+extern uint64 sys_workload_stop(void);
+extern uint64 sys_workload_stats(void);
+extern uint64 sys_set_scheduler(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -130,6 +141,17 @@ static uint64 (*syscalls[])(void) = {
   [SYS_mkdir]   = sys_mkdir,
   [SYS_close]   = sys_close,
   [SYS_sync]    = sys_sync,
+  [SYS_startLogging] = sys_startLogging,
+  [SYS_stopLogging]  = sys_stopLogging,
+  [SYS_nice]         = sys_nice,
+  [SYS_workload_load]          = sys_workload_load,
+  [SYS_workload_process_count] = sys_workload_process_count,
+  [SYS_workload_attach]        = sys_workload_attach,
+  [SYS_workload_start]         = sys_workload_start,
+  [SYS_workload_checkpoint]    = sys_workload_checkpoint,
+  [SYS_workload_stop]          = sys_workload_stop,
+  [SYS_workload_stats]         = sys_workload_stats,
+  [SYS_set_scheduler]          = sys_set_scheduler,
   // clang-format on
 };
 

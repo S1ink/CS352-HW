@@ -3,6 +3,7 @@ FROM ubuntu:24.04
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
         build-essential \
+        bc \
         gcc-riscv64-linux-gnu \
         binutils-riscv64-linux-gnu \
         qemu-system-misc \

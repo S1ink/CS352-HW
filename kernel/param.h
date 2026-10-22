@@ -12,3 +12,8 @@
 #define FSSIZE      2000              // size of file system in blocks
 #define MAXPATH     128               // maximum file path name
 #define USERSTACK   1                 // user stack pages
+
+// Project 1C: timing.
+#define TICK_INTERVAL 100000 // timer cycles per tick (10 MHz clock: 10 ms)
+#define TICK_UNITS    100    // accounting units per tick
+#define SWITCH_COST   20     // units of CPU lost on each context switch

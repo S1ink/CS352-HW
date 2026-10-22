@@ -110,3 +110,55 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+// Project 1C: workload harness system calls (see workload.c).
+
+uint64
+sys_workload_load(void)
+{
+  int id;
+  argint(0, &id);
+  return wl_load(id);
+}
+
+uint64
+sys_workload_process_count(void)
+{
+  return wl_count();
+}
+
+uint64
+sys_workload_attach(void)
+{
+  int index;
+  argint(0, &index);
+  return wl_attach(index);
+}
+
+uint64
+sys_workload_start(void)
+{
+  return wl_start();
+}
+
+uint64
+sys_workload_checkpoint(void)
+{
+  return wl_checkpoint();
+}
+
+uint64
+sys_workload_stop(void)
+{
+  return wl_stop();
+}
+
+uint64
+sys_workload_stats(void)
+{
+  int index;
+  uint64 addr;
+  argint(0, &index);
+  argaddr(1, &addr);
+  return wl_stats(index, addr);
+}

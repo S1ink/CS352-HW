@@ -101,4 +101,21 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+
+  // Project 1B: scheduling priority, -20 (highest) to 19 (lowest).
+  int nice;
+
+  // Project 1C: per-process state for scheduling policies.
+  // Add any fields your policies need here, and initialize them
+  // in policy_proc_init() in policy.c.
+  int qticks; // ticks used in the current quantum
+  int level;  // queue level, for multi-level policies
+  int used;   // ticks used at the current level (allotment)
+  uint64 vrt; // weighted CPU usage, for fair-share policies
+
+  // Project 1C: workload harness slot, or -1 if not a worker.
+  // Owned by workload.c; do not modify.
+  int wl_slot;
 };
+
+extern struct proc proc[NPROC];

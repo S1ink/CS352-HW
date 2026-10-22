@@ -21,3 +21,18 @@
 #define SYS_mkdir  20
 #define SYS_close  21
 #define SYS_sync   22
+
+// Project 1B
+#define SYS_startLogging 23
+#define SYS_stopLogging  24
+#define SYS_nice         25
+
+// Project 1C
+#define SYS_workload_load          26
+#define SYS_workload_process_count 27
+#define SYS_workload_attach        28
+#define SYS_workload_start         29
+#define SYS_workload_checkpoint    30
+#define SYS_workload_stop          31
+#define SYS_workload_stats         32
+#define SYS_set_scheduler          33

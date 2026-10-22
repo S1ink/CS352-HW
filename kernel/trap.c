@@ -81,9 +81,10 @@ usertrap(void)
   if (killed(p))
     kexit(-1);
 
-  // give up the CPU if this is a timer interrupt.
+  // Project 1C: on a timer interrupt, let the scheduling policy
+  // decide whether to preempt (replaces an unconditional yield()).
   if (which_dev == 2)
-    yield();
+    timer_tick(p, 1);
 
   prepare_return();
 
@@ -153,9 +154,10 @@ kerneltrap()
     panic("kerneltrap");
   }
 
-  // give up the CPU if this is a timer interrupt.
+  // Project 1C: on a timer interrupt, let the scheduling policy
+  // decide whether to preempt (replaces an unconditional yield()).
   if (which_dev == 2 && myproc() != 0)
-    yield();
+    timer_tick(myproc(), 0);
 
   // the yield() may have caused some traps to occur,
   // so restore trap registers for use by kernelvec.S's sepc instruction.
@@ -170,13 +172,14 @@ clockintr()
     acquire(&tickslock);
     ticks++;
     wakeup(&ticks);
+    wl_clock(myproc()); // Project 1C: workload accounting
     release(&tickslock);
   }
 
   // ask for the next timer interrupt. this also clears
-  // the interrupt request. 1000000 is about a tenth
-  // of a second.
-  w_stimecmp(r_time() + 1000000);
+  // the interrupt request. TICK_INTERVAL is set in
+  // param.h (10 ms for Project 1C).
+  w_stimecmp(r_time() + TICK_INTERVAL);
 }
 
 // check if it's an external interrupt or software interrupt,

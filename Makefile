@@ -1,6 +1,11 @@
 K=kernel
 U=user
 
+# Project 1C: the scheduling policy file to build (policy.c by default).
+POLICY ?= policy
+# Project 1C: the workload definitions to build (workloads.c by default).
+WORKLOADS ?= workloads
+
 OBJS = \
   $K/entry.o \
   $K/start.o \
@@ -28,7 +33,10 @@ OBJS = \
   $K/sysfile.o \
   $K/kernelvec.o \
   $K/plic.o \
-  $K/virtio_disk.o
+  $K/virtio_disk.o \
+  $K/$(POLICY).o \
+  $K/workload.o \
+  $K/$(WORKLOADS).o
 
 # riscv64-unknown-elf- or riscv64-linux-gnu-
 # perhaps in /opt/riscv/bin
@@ -90,7 +98,13 @@ endif
 
 LDFLAGS = -z max-page-size=4096
 
-$K/kernel: $(OBJS) $K/kernel.ld
+# Relink when POLICY or WORKLOADS names a different file than last time.
+$K/build-config: FORCE
+	@echo "$(POLICY) $(WORKLOADS)" | cmp -s - $@ || echo "$(POLICY) $(WORKLOADS)" > $@
+
+FORCE:
+
+$K/kernel: $(OBJS) $K/kernel.ld $K/build-config
 	$(LD) $(LDFLAGS) -T $K/kernel.ld -o $K/kernel $(OBJS) 
 	$(OBJDUMP) -S $K/kernel > $K/kernel.asm
 	$(OBJDUMP) -t $K/kernel | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $K/kernel.sym
@@ -152,6 +166,7 @@ UPROGS=\
 	$U/_sync\
 	$U/_hello\
 	$U/_about\
+	$U/_wl\
 
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
@@ -161,7 +176,7 @@ fs.img: mkfs/mkfs README $(UPROGS)
 clean: 
 	rm -f *.tex *.dvi *.idx *.aux *.log *.ind *.ilg \
 	*/*.o */*.d */*.asm */*.sym \
-	$K/kernel fs.img \
+	$K/kernel $K/build-config fs.img \
 	mkfs/mkfs .gdbinit \
         $U/usys.S \
 	$(UPROGS)
@@ -173,13 +188,21 @@ QEMUGDB = $(shell if $(QEMU) -help | grep -q '^-gdb'; \
 	then echo "-gdb tcp::$(GDBPORT)"; \
 	else echo "-s -p $(GDBPORT)"; fi)
 ifndef CPUS
-CPUS := 3
+CPUS := 1
 endif
 
 QEMUOPTS = -machine virt -bios none -kernel $K/kernel -m 128M -smp $(CPUS) -nographic
 QEMUOPTS += -global virtio-mmio.force-legacy=false
 QEMUOPTS += -drive file=fs.img,if=none,format=raw,id=x0
 QEMUOPTS += -device virtio-blk-device,drive=x0,bus=virtio-mmio-bus.0
+
+# Project 1C: drive QEMU's clock from the instruction count instead of
+# the host's real-time clock, so experiments give the same results on
+# every machine. ICOUNT=off restores real-time behavior.
+ICOUNT ?= 4
+ifneq ($(ICOUNT),off)
+QEMUOPTS += -icount shift=$(ICOUNT),sleep=on
+endif
 
 qemu: check-qemu-version $K/kernel fs.img
 	$(QEMU) $(QEMUOPTS)

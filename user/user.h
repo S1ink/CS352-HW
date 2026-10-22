@@ -23,6 +23,18 @@ int dup(int);
 int getpid(void);
 char *sys_sbrk(int, int);
 int pause(int);
+void startLogging(void);
+void stopLogging(void);
+int nice(int, int);
+int workload_load(int);
+int workload_process_count(void);
+int workload_attach(int);
+int workload_start(void);
+int workload_checkpoint(void);
+int workload_stop(void);
+struct wl_stats;
+int workload_stats(int, struct wl_stats *);
+int set_scheduler(int);
 int uptime(void);
 int sync(void);
 
