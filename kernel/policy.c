@@ -28,7 +28,8 @@
 //     kernel/workload.h, user/wl.c).
 
 // --- SCHEDULERS ---
-// 1. (3) Basic MLFQ
+// 1. (3) Full MLFQ
+// 2. (4) Basic MLFQ
 
 #include "types.h"
 #include "param.h"
@@ -42,6 +43,7 @@
 #define SCHED_RR1  1 // round robin, 1-tick (10 ms) quantum
 #define SCHED_PRIO 2 // strict priority by nice (Project 1B), 10-tick quantum
 #define SCHED_MLFQ 3 // TODO
+#define SCHED_BASIC_MLFQ 4 // TODO
 
 // Linux CFS weights for nice -20 .. 19, indexed by nice + 20
 // (nice 0 has weight 1024). This is the same table user/wl.c uses
@@ -55,8 +57,17 @@ const int nice_weight[40] = {
   110,   87,    70,    56,    45,    36,    29,    23,    18,    15,
 };
 
+// quanta configuration for the 3 levels of the MLFQ schedulers
+static int mlfq_quantum[3];
 static int quantum = 10; // ticks a process may run before preemption
 static int last = -1;    // index in proc[] of the last process chosen
+
+// TODO
+static inline int
+mlfq_get_level(int nice)
+{
+  return (nice > 10 ? 0 : (nice <= -10 ? 2 : 1));
+}
 
 // Called by set_scheduler(id), and again when a workload starts.
 // Set up global state for policy id.
@@ -74,7 +85,11 @@ policy_init(int id)
     break;
   // TODO
   case SCHED_MLFQ:
+  case SCHED_BASIC_MLFQ:
     quantum = 1;
+    mlfq_quantum[0] = 15;
+    mlfq_quantum[1] = 10;
+    mlfq_quantum[2] = 2;
     break;
   default:
     return -1;
@@ -93,7 +108,16 @@ policy_proc_init(struct proc *p)
   // Level 0 is the lowest queue (Q0); Q2 is the highest. An MLFQ must
   // set the starting level from p->nice here: workload_start() calls
   // this for every process after the jobs' nice values are set.
-  p->level = 0;
+  switch (sched_current) {
+  case SCHED_MLFQ:
+  case SCHED_BASIC_MLFQ: {
+    p->level = mlfq_get_level(p->nice);
+    break;
+  }
+  default: {
+    p->level = 0;
+  }
+  }
   p->used = 0;
   p->vrt = 0;
 }
@@ -143,6 +167,11 @@ pick_mlfq(void)
   return pick_rr();
 }
 
+static struct proc *
+pick_basic_mlfq(void)
+{
+}
+
 // Choose the next process to run, or return 0 if none is RUNNABLE.
 struct proc *
 policy_pick_next_proc(void)
@@ -150,9 +179,10 @@ policy_pick_next_proc(void)
   switch (sched_current) {
   case SCHED_PRIO:
     return pick_prio();
-  // TODO
   case SCHED_MLFQ:
     return pick_mlfq();
+  case SCHED_BASIC_MLFQ:
+    return pick_basic_mlfq();
   default:
     return pick_rr();
   }
@@ -176,14 +206,19 @@ policy_dispatch(struct proc *p)
 int
 policy_tick(struct proc *p)
 {
+  p->qticks++;
   switch (sched_current) {
-  case SCHED_MLFQ: {
-    // TODO: MLFQ preemption calculation for this process
-    // return 0;
-    [[fallthrough]];
+  case SCHED_MLFQ:
+  case SCHED_BASIC_MLFQ: {
+    if (p->qticks >= mlfq_quantum[p->level])
+    {
+        p->level = (p->level > 0 ? p->level - 1 : 0);
+        return 1;
+    }
+    // check if any other process is runnable and in a higher [priority] queue than this one - if so it gets priority to run!
+    return 0;
   }
   default: {
-    p->qticks++;
     return p->qticks >= quantum;
   }
   }
@@ -203,4 +238,16 @@ policy_wakeup(struct proc *p)
 void
 policy_nice(struct proc *p)
 {
+  switch (sched_current) {
+  case SCHED_MLFQ:
+  case SCHED_BASIC_MLFQ: {
+    int level = mlfq_get_level(p->nice);
+    if (level != p->level) {
+        // TODO: move process to different level
+        p->level = level;
+    }
+  }
+  default: {
+  }
+  }
 }
