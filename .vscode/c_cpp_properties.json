@@ -1,0 +1,14 @@
+{
+  "configurations": [
+    {
+      "name": "xv6-riscv",
+      "compilerPath": "/usr/bin/riscv64-linux-gnu-gcc",
+      "compilerArgs": ["-march=rv64gc", "-mcmodel=medany", "-ffreestanding", "-nostdlib"],
+      "intelliSenseMode": "linux-gcc-x64",
+      "cStandard": "gnu99",
+      "includePath": ["${workspaceFolder}"],
+      "defines": []
+    }
+  ],
+  "version": 4
+}

@@ -27,6 +27,9 @@
 //  6. Do not modify the protected files (kernel/workload.c,
 //     kernel/workload.h, user/wl.c).
 
+// --- SCHEDULERS ---
+// 1. (3) Basic MLFQ
+
 #include "types.h"
 #include "param.h"
 #include "memlayout.h"
@@ -35,9 +38,10 @@
 #include "proc.h"
 #include "defs.h"
 
-#define SCHED_RR     0 // round robin, 10-tick (100 ms) quantum: stock xv6
-#define SCHED_RR1    1 // round robin, 1-tick (10 ms) quantum
-#define SCHED_PRIO   2 // strict priority by nice (Project 1B), 10-tick quantum
+#define SCHED_RR   0 // round robin, 10-tick (100 ms) quantum: stock xv6
+#define SCHED_RR1  1 // round robin, 1-tick (10 ms) quantum
+#define SCHED_PRIO 2 // strict priority by nice (Project 1B), 10-tick quantum
+#define SCHED_MLFQ 3 // TODO
 
 // Linux CFS weights for nice -20 .. 19, indexed by nice + 20
 // (nice 0 has weight 1024). This is the same table user/wl.c uses
@@ -66,6 +70,10 @@ policy_init(int id)
     quantum = 10;
     break;
   case SCHED_RR1:
+    quantum = 1;
+    break;
+  // TODO
+  case SCHED_MLFQ:
     quantum = 1;
     break;
   default:
@@ -112,9 +120,11 @@ pick_prio(void)
 {
   int best = 100;
 
-  for (struct proc *p = proc; p < &proc[NPROC]; p++)
-    if (p->state == RUNNABLE && p->nice < best)
+  for (struct proc *p = proc; p < &proc[NPROC]; p++) {
+    if (p->state == RUNNABLE && p->nice < best) {
       best = p->nice;
+    }
+  }
   for (int i = 1; i <= NPROC; i++) {
     struct proc *p = &proc[(last + i) % NPROC];
     if (p->state == RUNNABLE && p->nice == best) {
@@ -125,6 +135,14 @@ pick_prio(void)
   return 0;
 }
 
+// TODO
+static struct proc *
+pick_mlfq(void)
+{
+  // TODO
+  return pick_rr();
+}
+
 // Choose the next process to run, or return 0 if none is RUNNABLE.
 struct proc *
 policy_pick_next_proc(void)
@@ -132,6 +150,9 @@ policy_pick_next_proc(void)
   switch (sched_current) {
   case SCHED_PRIO:
     return pick_prio();
+  // TODO
+  case SCHED_MLFQ:
+    return pick_mlfq();
   default:
     return pick_rr();
   }
@@ -155,8 +176,17 @@ policy_dispatch(struct proc *p)
 int
 policy_tick(struct proc *p)
 {
-  p->qticks++;
-  return p->qticks >= quantum;
+  switch (sched_current) {
+  case SCHED_MLFQ: {
+    // TODO: MLFQ preemption calculation for this process
+    // return 0;
+    [[fallthrough]];
+  }
+  default: {
+    p->qticks++;
+    return p->qticks >= quantum;
+  }
+  }
 }
 
 // Called when p wakes from sleep (for example, when its simulated I/O

@@ -1,0 +1,8 @@
+{
+  // xv6 is plain C; without this VS Code treats .h files as C++.
+  "files.associations": {
+    "*.h": "c"
+  },
+  // Use .vscode/c_cpp_properties.json, not a Makefile dry run.
+  "makefile.configureOnOpen": false
+}
