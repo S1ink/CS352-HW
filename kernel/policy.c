@@ -204,15 +204,6 @@ pick_prio(void)
   return 0;
 }
 
-// Full MLFQ: handles updating processes in case of a priority
-// boost event, then follows the same decision-making as basic MLFQ
-static inline struct proc *
-pick_mlfq(void)
-{
-  mlfq_handle_boost();
-  return pick_basic_mlfq();
-}
-
 // Basic MLFQ: the next process follows round-robin order
 // in the highest queue with any runnable processes
 static struct proc *
@@ -230,6 +221,15 @@ pick_basic_mlfq(void)
     }
   }
   return 0;
+}
+
+// Full MLFQ: handles updating processes in case of a priority
+// boost event, then follows the same decision-making as basic MLFQ
+static inline struct proc *
+pick_mlfq(void)
+{
+  mlfq_handle_boost();
+  return pick_basic_mlfq();
 }
 
 // Choose the next process to run, or return 0 if none is RUNNABLE.
