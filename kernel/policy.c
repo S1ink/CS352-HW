@@ -28,8 +28,8 @@
 //     kernel/workload.h, user/wl.c).
 
 // --- NEW SCHEDULERS -----
-// 1. (3) Full MLFQ
-// 2. (4) Basic MLFQ
+// 1. (ID 3) Full MLFQ
+// 2. (ID 4) Basic MLFQ
 
 #include "types.h"
 #include "param.h"
@@ -91,8 +91,8 @@ mlfq_highest_level(void)
   return highest_level;
 }
 
-// If the boost duration has passed, bump each process' priority
-// and update the boost time
+// Handles rule 5: if the boost duration has passed, bump each
+// process' priority and update the boost time
 static void
 mlfq_handle_boost(void)
 {
@@ -156,6 +156,7 @@ policy_proc_init(struct proc *p)
     p->used = 0;  // reset allotment
     [[fallthrough]];
   case SCHED_BASIC_MLFQ: {
+    // Rule 3 for basic and full MLFQ - level determined by nice value
     p->start_level = p->level = mlfq_get_level(p->nice);
     break;
   }
@@ -209,10 +210,12 @@ pick_prio(void)
 static struct proc *
 pick_basic_mlfq(void)
 {
+  // Rule 1: higher level gets priority
   int highest_level = mlfq_highest_level();
   if (highest_level >= 0) {
     int *last = &mlfq_proc_idx[highest_level];
     for (int i = 1; i <= NPROC; i++) {
+      // Rule 2: round-robin for processes on the same level
       struct proc *p = &proc[(*last + i) % NPROC];
       if ((p->state == RUNNABLE) && (p->level == highest_level)) {
         *last = (p - proc);
@@ -273,6 +276,7 @@ policy_tick(struct proc *p)
   case SCHED_MLFQ: {
     p->used++;
     mlfq_handle_boost();
+    // Rule 4: demote if allotment is fully used
     // allotment doesn't allow further demotion when at base queue level
     if (p->level > 0 && p->used >= mlfq_quantum[p->level]) {
       // p->level = (p->level > 0 ? p->level - 1 : 0);
@@ -286,6 +290,7 @@ policy_tick(struct proc *p)
   // Basic MLFQ: demote the process' level if the quantum has been used,
   // or deschedule it if there is any higher-level runnable process
   case SCHED_BASIC_MLFQ: {
+    // Rule 4: demote if time slice fully used
     if (p->qticks >= mlfq_quantum[p->level]) {
       p->level = (p->level > 0 ? p->level - 1 : 0);
       p->used = 0;
@@ -318,8 +323,8 @@ void
 policy_nice(struct proc *p)
 {
   switch (sched_current) {
-  // Basic and full MLFQ: Change the process' level if it is different
-  // from the starting level based on nice value
+  // Basic and full MLFQ rule 6: Change the process' level if it is
+  // different from the starting level based on nice value
   case SCHED_MLFQ:
   case SCHED_BASIC_MLFQ: {
     int new_level = mlfq_get_level(p->nice);
