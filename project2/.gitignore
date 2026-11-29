@@ -5,3 +5,4 @@ tests_simple
 tests_tsan
 .DS_Store
 *.dSYM/
+notes/*

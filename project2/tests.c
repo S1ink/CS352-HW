@@ -1,6 +1,9 @@
 /*
- * tests.c -- your tests for journal.c
+ * tests.c -- your tests for journal.c, no-GenAI path
  * COM S 3520 Project 2 (Fall 2026)
+ *
+ * It comes from project2-noai.zip on Canvas, together with the complete
+ * block service, and replaces the starter tests.c in the folder you cloned.
  *
  * Build and run:
  *   make tests            build ./tests
@@ -9,9 +12,12 @@
  *   ./tests all 7 100     run every test 100 times, seeds 7 to 106
  *   make simple           run every test on the simple version
  *
+ * The two tests below, protocol_random and fifo, are complete examples.
+ * Read them line by line (Section 3.2), then write hold_each_kind,
+ * pipeline and fill_count (Section 3.3).
+ *
  * Adding a test:
- *   1. Write a function static void t_NAME(void), like t_example_immediate
- *      below.
+ *   1. Write a function static void t_NAME(void), like t_fifo below.
  *   2. Above it, write a comment that names the rule it checks.
  *   3. Add it, with its name and a one-line description, to the tests table
  *      above main.
@@ -22,8 +28,8 @@
  *   - Call bs_mode (if needed) and then init_journal once, at the start.
  *   - Use each write_id once, from 1 to 100000.
  *   - Use only the functions in journal.h, blockservice.h and testlib.h:
- *     the autograder builds your tests with its own blockservice.c and
- *     testlib.c.
+ *     the autograder builds your tests with its own copy of this
+ *     blockservice.c and testlib.c.
  *   - When writes are held, make the requests with start_client, not
  *     request: a test thread stuck in request_write never reaches
  *     bs_release.
@@ -38,35 +44,53 @@
 #include <stdio.h>
 #include "testlib.h"
 
-/* Project path. GenAI path: leave this as 0.
- * No-GenAI path: change it to 1 (no-GenAI handout, Section 3.1).
+/* Project path. No-GenAI path: this must be 1 (no-GenAI handout,
+ * Section 3.1). GenAI path: 0.
  * The autograder reads this line to choose your rubric, and ./tests prints
  * the path it says on its first line. */
-#define NO_GENAI_PATH 0
+#define NO_GENAI_PATH 1
 
 /* Shorthand for BUFFER_SIZE (journal.h), handy when a test checks a count
  * that depends on the buffer size, as fill_count does. */
 #define B BUFFER_SIZE
 
-/* Example. Rule: when every write completes immediately, every request
- * finishes (write_complete is called once for each write) and commits
- * exactly once (one TxE per request). */
-static void t_example_immediate(void) {
-    bs_mode(BS_IMMEDIATE);      /* before init_journal */
+/* Example. Rule: the journaling protocol (Sections 2.1 and 2.4). With writes
+ * completing later and in random order, every request finishes, no step
+ * starts before the step it depends on has completed, at most one request
+ * is in each stage, and write_complete is called in request order. Fails on
+ * the simple version, which assumes every write completes immediately. */
+static void t_protocol_random(void) {
+    bs_mode(BS_ASYNC);          /* before init_journal */
     init_journal();
-    for (int id = 1; id <= 10; id++)
-        request(id);    /* notes the request, then calls request_write */
-    wait_for_writes(10);
-    int txe = bs_issued(BS_TXE, BS_ANY);
-    TEST_ASSERT(txe == 10,
-                "%d txe writes issued for 10 requests, expected 10", txe);
+    start_client(1, 60);        /* a background thread requests 1 to 60 */
+    wait_for_writes(60);
+    check_protocol(BS_CHECK_ALL_DONE | BS_CHECK_FIFO);
+}
+
+/* Example. Rule: FIFO. Requests finish in the order they were made, even
+ * when their writes complete in a different order: here the data writes of
+ * requests 1 to 3 are held and released in reverse order. */
+static void t_fifo(void) {
+    bs_mode(BS_ASYNC);
+    init_journal();
+    for (int id = 1; id <= 3; id++)
+        bs_hold(BS_DATA, id);
+    start_client(1, 6);
+    bs_wait_quiet();            /* everything that can finish, finishes */
+    for (int id = 3; id >= 1; id--) {
+        bs_release(BS_DATA, id);
+        bs_wait_quiet();
+    }
+    wait_for_writes(6);
     check_protocol(BS_CHECK_ALL_DONE | BS_CHECK_FIFO);
 }
 
 /* The tests: { name, function, one-line description }. */
 static const test_t tests[] = {
-    { "example_immediate", t_example_immediate,
-      "immediate completion: 10 requests finish" },
+    { "protocol_random", t_protocol_random,
+      "random completion order: protocol, all done, FIFO" },
+    { "fifo", t_fifo,
+      "write_complete in request order" },
 };
 
 int main(int argc, char **argv) {

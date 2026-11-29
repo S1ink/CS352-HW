@@ -1,48 +1,18 @@
 /*
- * blockservice.c -- a simulated block service
- * COM S 3520 Project 2 (Fall 2026)
+ * blockservice.c -- the complete block service, provided for the no-GenAI
+ * path (no-GenAI handout, Appendix A). COM S 3520 Project 2 (Fall 2026).
+ * It comes from project2-noai.zip on Canvas and replaces the starter
+ * blockservice.c in the folder you cloned. You do not need to change it.
+ * See blockservice.h for the interface.
  *
  * The block service stands in for the disk. journal.c calls the seven
  * issue_* functions, and the block service later "completes" each write by
- * calling the matching completion function in journal.c.
- *
- * This file has two parts.
- *
- * PROVIDED, you do not need to change it: the event log, the counts
- * (bs_issued, bs_completed, bs_write_completes), bs_wait_quiet, the protocol
- * checker bs_check_protocol, and deliver(), which completes one write. In
- * the starter every write completes immediately, inside its issue_* call
- * (BS_IMMEDIATE), so the starter already runs and logs everything, and the
- * checker already works.
- *
- * YOUR PART, the functions marked TODO at the end of the file: writes that
- * complete later, in random order, on the block service's own threads
- * (BS_ASYNC); holds; and perturbation. On the GenAI path you write them in
- * this order (Section 2.5 and Appendix A of the GenAI handout):
- *
- *   Checkpoint  What                                    First needed by
- *   ----------  --------------------------------------  -----------------
- *   1           bs_mode(BS_ASYNC): async_issue, the     protocol_random
- *               completer threads, unheld_pending;
- *               bs_seed
- *   1           bs_hold, bs_release                     txe_delay
- *   4           bs_perturb, perturb_delay_us            stress
- *
- * Two semaphores coordinate the threads:
- *   bs_mutex  starts at 1 and guards all shared state: the log and the
- *             counts here, your pending writes and holds. A thread holds
- *             it from sem_wait(&bs_mutex) to sem_post(&bs_mutex).
- *   ready     counts writes that have become able to complete. Your
- *             code posts it once for each such write; each completer
- *             thread waits on it, then completes one write.
- *
- * Two rules for your part:
- *   - Touch shared state only while holding bs_mutex.
- *   - Complete a write only by calling deliver(). It logs the completion
- *     first, then releases bs_mutex while it calls journal.c, because the
- *     journal may issue more writes from inside a completion function, and
- *     issuing takes bs_mutex. Calling journal.c while holding bs_mutex
- *     would deadlock.
+ * calling the matching completion function in journal.c. In BS_ASYNC mode,
+ * issued writes go on a pending list, and two completer threads pick a
+ * random pending write that is not held and complete it. Each completion is
+ * logged before its completion function runs, and the completion function
+ * runs with bs_mutex released, because journal.c may issue more writes from
+ * inside it.
  */
 #include <errno.h>
 #include <pthread.h>
@@ -71,7 +41,7 @@ __attribute__((constructor)) static void init_semaphores(void) {
     sem_init(&ready, 0, 0);
 }
 
-/* Your part, called by the provided part while holding bs_mutex. */
+/* Defined below; called while holding bs_mutex. */
 static void async_issue(int kind, int id);
 static int  unheld_pending(void);
 static int  perturb_delay_us(void);
@@ -84,7 +54,7 @@ static inline unsigned next_rand(void) {
 }
 
 /* =========================================================================
- * PROVIDED PART
+ * LOG, COUNTS, CHECKER
  * ========================================================================= */
 
 enum { EV_ISSUE, EV_DONE, EV_REQUEST, EV_WC };
@@ -143,7 +113,7 @@ static void deliver(int kind, int id) {
 }
 
 /* Every issue is logged (and printed if verbose). In BS_IMMEDIATE mode the
- * write completes right here; in BS_ASYNC mode your async_issue takes it. */
+ * write completes right here; in BS_ASYNC mode async_issue queues it. */
 static void issue(int kind, int id) {
     sem_wait(&bs_mutex);
     log_event(EV_ISSUE, kind, id);
@@ -337,59 +307,125 @@ done:
 }
 
 /* =========================================================================
- * YOUR PART
+ * ASYNCHRONOUS COMPLETION, HOLDS, PERTURBATION
  * ========================================================================= */
 
-/* TODO (Checkpoint 1): the pending writes, issued in BS_ASYNC mode and not
- * completed yet. A fixed-size array of (kind, id) pairs is enough: a correct
- * journal never has more than a few dozen writes pending. */
+#define MAX_PENDING  4096
+#define MAX_HOLDS    256
+#define NCOMPLETERS  2
 
-/* TODO (Checkpoint 1): called by issue() while holding bs_mutex, in
- * BS_ASYNC mode only. Add (kind, id) to the pending writes. If no hold
- * covers it, it can complete now: post ready once. Until you write this,
- * nothing completes in BS_ASYNC mode. */
-static void async_issue(int kind, int id) { (void)kind; (void)id; }
+static struct { int kind, id; } pending[MAX_PENDING];   /* issued, not completed */
+static int npending;
+static struct { int kind, id, on; } holds[MAX_HOLDS];   /* hold/release rules */
+static int nholds;
+static int started;                                     /* completer threads running */
+static int perturb_pct, perturb_us;
 
-/* TODO (Checkpoint 1): the completer thread. Two of them run this loop:
- *     sem_wait(&ready);           wait until some write can complete
- *     sem_wait(&bs_mutex);
- *     pick a random pending write that is not held (use next_rand),
- *     remove it from the pending writes, and call deliver(kind, id)
- *     sem_post(&bs_mutex);
- * A hold made after the post can take that write back, so now and then a
- * thread finds no write to pick. It just goes around the loop again: the
- * release that frees the write posts ready for it once more. */
-
-/* TODO (Checkpoint 1): the number of pending writes that are not held.
- * bs_wait_quiet waits until it is 0. Called while holding bs_mutex. */
-static int unheld_pending(void) { return 0; }
-
-/* TODO (Checkpoint 1): bs_mode(BS_ASYNC) switches to asynchronous completion
- * and starts the two completer threads, once. Tests call it before
- * init_journal. bs_mode(BS_IMMEDIATE) is the starter behavior. */
-void bs_mode(int m) { (void)m; }
-
-/* TODO (Checkpoint 1): seed the random choice of which pending write
- * completes next (set rng; 0 is not a valid xorshift state, use 1). */
-void bs_seed(unsigned seed) { (void)seed; }
-
-/* TODO (Checkpoint 1, needed by txe_delay): holds. Keep a list of rules
- * (kind, write_id or BS_ANY, held or released); the newest rule that
- * matches a write wins. kind is always one write kind, never BS_ANY. A
- * held write stays pending until a release covers it. Holds apply in
- * BS_ASYNC mode only.
- * A release must post ready once for each pending write it frees, or no
- * completer thread wakes for them. One way: count unheld_pending() before
- * and after adding the rule, and post the difference. */
-void bs_hold(int kind, int write_id)    { (void)kind; (void)write_id; }
-void bs_release(int kind, int write_id) { (void)kind; (void)write_id; }
-
-/* TODO (Checkpoint 4, for stress): perturbation. Remember the percentage and
- * the maximum delay; then perturb_delay_us returns 0, or (in percent% of
- * calls) a random delay from 1 to max_delay_us. The provided code sleeps
- * that long, with bs_mutex released, after an issue and before a
- * completion function runs. Called while holding bs_mutex. */
-void bs_perturb(int percent, int max_delay_us) {
-    (void)percent; (void)max_delay_us;
+static int is_held(int kind, int id) {                  /* newest matching rule wins */
+    for (int i = nholds - 1; i >= 0; i--)
+        if (holds[i].kind == kind && (holds[i].id == BS_ANY || holds[i].id == id))
+            return holds[i].on;
+    return 0;
 }
-static int perturb_delay_us(void) { return 0; }
+
+static void async_issue(int kind, int id) {             /* holding bs_mutex */
+    if (npending == MAX_PENDING) {
+        fprintf(stderr, "blockservice: more than %d writes pending\n", MAX_PENDING);
+        abort();
+    }
+    pending[npending].kind = kind;
+    pending[npending].id = id;
+    npending++;
+    if (!is_held(kind, id))
+        sem_post(&ready);                   /* one more write can complete */
+}
+
+/* ready is never less than the number of unheld pending writes: each post
+ * is for one write that became able to complete. A hold made after a post
+ * leaves an extra post, so a completer can wake and find nothing to do; it
+ * just waits again. */
+static void *completer(void *arg) {
+    (void)arg;
+    for (;;) {
+        sem_wait(&ready);
+        sem_wait(&bs_mutex);
+        int cand[MAX_PENDING], ncand = 0;
+        for (int i = 0; i < npending; i++)
+            if (!is_held(pending[i].kind, pending[i].id))
+                cand[ncand++] = i;
+        if (ncand > 0) {
+            int i = cand[next_rand() % (unsigned)ncand];
+            int kind = pending[i].kind, id = pending[i].id;
+            pending[i] = pending[--npending];
+            deliver(kind, id);              /* releases bs_mutex around the callback */
+        }
+        sem_post(&bs_mutex);
+    }
+    return NULL;
+}
+
+static int unheld_pending(void) {                       /* holding bs_mutex */
+    int n = 0;
+    for (int i = 0; i < npending; i++)
+        if (!is_held(pending[i].kind, pending[i].id))
+            n++;
+    return n;
+}
+
+void bs_mode(int m) {
+    sem_wait(&bs_mutex);
+    mode = (m == BS_ASYNC) ? BS_ASYNC : BS_IMMEDIATE;
+    int start = (mode == BS_ASYNC && !started);
+    if (start) started = 1;
+    sem_post(&bs_mutex);
+    if (start) {
+        for (int i = 0; i < NCOMPLETERS; i++) {
+            pthread_t t;
+            pthread_create(&t, NULL, completer, NULL);
+            pthread_detach(t);
+        }
+    }
+}
+
+void bs_seed(unsigned seed) {
+    sem_wait(&bs_mutex);
+    rng = seed ? seed : 1;
+    sem_post(&bs_mutex);
+}
+
+static void set_hold(int kind, int id, int on) {
+    if (kind < 0 || kind >= BS_NKINDS) {    /* BS_ANY is for write_id only */
+        fprintf(stderr, "%s(%d, %d): kind must be one write kind (BS_DATA to "
+                "BS_INODE); only write_id may be BS_ANY\n",
+                on ? "bs_hold" : "bs_release", kind, id);
+        abort();
+    }
+    sem_wait(&bs_mutex);
+    int before = unheld_pending();
+    if (nholds == MAX_HOLDS) {              /* compact: keep the newest half */
+        memmove(holds, holds + MAX_HOLDS / 2, sizeof holds[0] * (MAX_HOLDS / 2));
+        nholds = MAX_HOLDS / 2;
+    }
+    holds[nholds].kind = kind;
+    holds[nholds].id = id;
+    holds[nholds].on = on;
+    nholds++;
+    for (int n = unheld_pending() - before; n > 0; n--)
+        sem_post(&ready);                   /* writes this release freed */
+    sem_post(&bs_mutex);
+}
+void bs_hold(int kind, int write_id)    { set_hold(kind, write_id, 1); }
+void bs_release(int kind, int write_id) { set_hold(kind, write_id, 0); }
+
+void bs_perturb(int percent, int max_delay_us) {
+    sem_wait(&bs_mutex);
+    perturb_pct = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
+    perturb_us = max_delay_us < 0 ? 0 : max_delay_us;
+    sem_post(&bs_mutex);
+}
+
+static int perturb_delay_us(void) {                     /* holding bs_mutex */
+    if (perturb_pct <= 0 || perturb_us <= 0) return 0;
+    if ((int)(next_rand() % 100) >= perturb_pct) return 0;
+    return 1 + (int)(next_rand() % (unsigned)perturb_us);
+}
