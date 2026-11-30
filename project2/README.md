@@ -16,3 +16,22 @@ Therefore, the number of requests at each stage are:
 - Thread 3 : 0
 
 So the number of data writes equals the number of requests that passed thread 1 or are currently in thread 1 - which is 6, and the number of returned calls is 11.
+
+### 3.3 Tests Output:
+```
+root@972b7ac392f6:/workspaces/cs352/project2# make simple
+gcc -Wall -Wextra -g -I. -o tests_simple tests.c testlib.c blockservice.c  simple_journal.c -pthread
+./tests_simple || true
+Path: no-GenAI (NO_GENAI_PATH is 1 in tests.c)
+FAIL protocol_random            seed 1    protocol: data issued for write 8 while write 7 is still in the same stage
+     protocol_random            0/1 passed
+FAIL fifo                       seed 1    protocol: data issued for write 2 while write 1 is still in the same stage
+     fifo                       0/1 passed
+FAIL hold_each_kind             seed 1    protocol: data issued for write 2 while write 1 is still in the same stage
+     hold_each_kind             0/1 passed
+FAIL pipeline                   seed 1    only 0 of 2 writes finished after 4 s; the journal is stuck (deadlock, lost wakeup, a write it never issued, or a write the test held and never released). First unfinished: write 1: its txe write was never issued
+     pipeline                   0/1 passed
+FAIL fill_count                 seed 1    Incorrect number of data writes (17)
+     fill_count                 0/1 passed
+0 of 5 tests passed every run
+```
