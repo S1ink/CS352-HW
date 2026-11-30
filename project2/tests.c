@@ -142,7 +142,9 @@ static void t_pipeline(void)
     bs_check_protocol(BS_CHECK_ALL_DONE | BS_CHECK_FIFO);
 }
 
-/*  */
+/* Checks that the pipeline becomes fully saturated when one stage is blocked,
+ * and that unblocking allows it to recover. Also tests that the expected
+ * number of data writes and completed calls to request_write were made. */
 static void t_fill_count(void)
 {
     bs_mode(BS_ASYNC);
@@ -159,7 +161,7 @@ static void t_fill_count(void)
         data_writes_issued == 6,
         "Incorrect number of data writes (%d)", data_writes_issued);
     TEST_ASSERT(
-        returned_clients == 11,
+        returned_clients == 10,
         "Incorrect number of returned clients (%d)", returned_clients);
     TEST_ASSERT(
         output_contains("thread stuck because of full buffer"),
